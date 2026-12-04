@@ -177,7 +177,21 @@ environment:
 - **Same grading.** Harbor's run-1 answers were re-graded with Surge's own scorer: 64.89%, against 64.60% from Harbor's grader. 98.2% of rubric points (449/457) got the same verdict.
 - **Run-to-run spread.** Harbor's mean_criteria runs span 9.5 points (55.07 to 64.60) against 1.2 on the original side, with the same agent launch on both. The re-grading check above rules out the grader, so the spread is agent-side variance, which 3 runs on 30 tasks cannot pin down. The means differ by 0.64 points and the run ranges overlap.
 - **Agent cost.** The original side's agent cost 0.85-0.92x Harbor's. Settings, turns and tool calls match; the difference comes from prompt-cache misses at the API proxy ($1.97 over 90 task-runs) and doesn't change scores.
-- **Grader container differs from the shipped one.** The parity runs graded inside the agent's container. Afterwards the verifier moved to its own container (`environment_mode = "separate"`), which is what this adapter ships, so the agent can't change the grader. Parity was not re-run after that change; only the oracle was (see Oracle answers: 97/99 on the full run, then the 2 reworded answers passed). What the agent sees (instruction, PDF, image) is the same in both setups, and no parity trajectory touched the grader's files, so the results should carry over.
+- **Grader container differs from the shipped one.** The 3 parity runs graded inside the agent's container. Afterwards the verifier moved to its own container (`environment_mode = "separate"`), which is what this adapter ships. So the parity scores above were produced before that change: same grading, but not the shipped isolation. Parity was not re-run in full; the oracle was (see Oracle answers: 97/99 on the full run, then the 2 reworded answers passed). What supports carrying the scores over:
+  - **Grading logic is the same.** The only change to `grader.py` since parity reads `answer.md` with `errors="replace"`. All 90 parity answers are valid UTF-8, so no parity score would change.
+  - **What the agent sees is byte-identical.** Regenerated tasks differ from the parity tasks only in `task.toml` (authors and `environment_mode`) and that `grader.py` line; the instruction, PDF and Dockerfile are the same.
+  - **No parity agent went near the grader.** The shared setup could be gamed in principle: the tamper probe in the parity upload (`checks/tamper-test`) scores 1.0 with a shared grader and 0.0 with a separate one. But [`scripts/check_parity_trajectories.py`](scripts/check_parity_trajectories.py) finds no tool call in any of the 90 parity trajectories (469 calls) that names a grader path or reads or writes outside `/workspace` and `/tmp`. Run it on the upload's job folders to check.
+  - **A 5-task spot check under the shipped config.** Same agent launch, model, judge, API key and Harbor 0.25.0 as parity, adapter commit `e584097`, run on 2026-12-05. The 5 tasks were picked with `random.Random(0).sample` from the 30 parity tasks. All 5 trials graded in the separate container, with 0 errors. Each task's score falls within the range of its 6 parity scores (3 per side). Over the 5 tasks, mean_criteria was 71.7%: Harbor's parity runs on the same tasks gave 81.0 / 65.7 / 62.0 and the original's 70.7 / 63.3 / 69.3. all_pass was 1/5: Harbor's runs gave 2/5, 1/5, 1/5 and the original's 1/5 each. One run on 5 tasks can't measure parity; it shows the shipped setup runs end to end with a real agent and lands in the same range. It cost $1.31.
+
+    | Task | Spot check (separate grader) | Harbor parity runs | Original runs |
+    |---|---|---|---|
+    | hr-03 | 83.3 | 80.0 / 70.0 / 76.7 | 86.7 / 83.3 / 80.0 |
+    | hr-08 | 100 | 100 / 100 / 100 | 100 / 100 / 100 |
+    | real-estate-02 | 50.0 | 50.0 / 50.0 / 50.0 | 50.0 / 50.0 / 50.0 |
+    | stem-research-06 | 75.0 | 75.0 / 58.3 / 83.3 | 66.7 / 58.3 / 66.7 |
+    | stem-research-07 | 50.0 | 100 / 50.0 / 0.0 | 50.0 / 25.0 / 50.0 |
+
+    mean_criteria per task, in %.
 - **Attempts not counted.** A 5-task sanity check and a first full run (stopped at original 33/99, Harbor 36/99) used Inspect's own Claude Code wrapper on the original side, which used about 40% more tokens. They were replaced by the Harbor-identical launch, which passed its own 5-task sanity check (one earlier attempt failed to start its container). All attempts are listed in the parity upload.
 - **Cost.** About $81 on the 2077AI key for parity, judge included; the 3 counted runs cost $55.72.
 
