@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import json
+import sys
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,7 +17,9 @@ GRADER_PATH = (
 )
 spec = importlib.util.spec_from_file_location("grader", GRADER_PATH)
 grader = importlib.util.module_from_spec(spec)
+_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ in the task template
 spec.loader.exec_module(grader)
+sys.dont_write_bytecode = _bytecode
 
 
 class FakeClient:

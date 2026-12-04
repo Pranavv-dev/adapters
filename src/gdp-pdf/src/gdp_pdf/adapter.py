@@ -188,7 +188,7 @@ class GdpPdfAdapter:
                 logger.info("Skipping %s (exists; use --overwrite)", name)
                 return
             shutil.rmtree(task_dir)
-        shutil.copytree(TEMPLATE_DIR, task_dir)
+        shutil.copytree(TEMPLATE_DIR, task_dir, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
         pdf = self._download(task.pdf_path)
         shutil.copyfile(pdf, task_dir / "environment" / "document.pdf")
