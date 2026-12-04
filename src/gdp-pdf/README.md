@@ -75,6 +75,9 @@ Once the dataset is published to the Harbor registry (the harbor-datasets PR is 
 The verifier needs judge credentials in the environment: `OPENAI_API_KEY`, `OPENAI_BASE_URL` (any OpenAI-compatible endpoint that serves the judge, e.g. Gemini's `https://generativelanguage.googleapis.com/v1beta/openai/`) and optionally `JUDGE_MODEL` (default `gemini-3.5-flash`).
 
 ```bash
+# From the registry, once the dataset PR is merged
+harbor run -d gdp-pdf/gdp-pdf -a claude-code -m "anthropic/claude-haiku-4-5"
+
 # Oracle on the full dataset (default job config)
 harbor run -c src/gdp-pdf/run_gdp-pdf.yaml
 
@@ -174,7 +177,7 @@ environment:
 - **Same grading.** Harbor's run-1 answers were re-graded with Surge's own scorer: 64.89%, against 64.60% from Harbor's grader. 98.2% of rubric points (449/457) got the same verdict.
 - **Run-to-run spread.** Harbor's mean_criteria runs span 9.5 points (55.07 to 64.60) against 1.2 on the original side, with the same agent launch on both. The re-grading check above rules out the grader, so the spread is agent-side variance, which 3 runs on 30 tasks cannot pin down. The means differ by 0.64 points and the run ranges overlap.
 - **Agent cost.** The original side's agent cost 0.85-0.92x Harbor's. Settings, turns and tool calls match; the difference comes from prompt-cache misses at the API proxy ($1.97 over 90 task-runs) and doesn't change scores.
-- **Grader container differs from the shipped one.** The parity runs graded inside the agent's container. Afterwards the verifier moved to its own container (`environment_mode = "separate"`), which is what this adapter ships, so the agent can't change the grader. Parity was not re-run after that change; only the oracle was, and it passes all 99 tasks with the separate grader. What the agent sees (instruction, PDF, image) is the same in both setups, and no parity trajectory touched the grader's files, so the results should carry over.
+- **Grader container differs from the shipped one.** The parity runs graded inside the agent's container. Afterwards the verifier moved to its own container (`environment_mode = "separate"`), which is what this adapter ships, so the agent can't change the grader. Parity was not re-run after that change; only the oracle was (see Oracle answers: 97/99 on the full run, then the 2 reworded answers passed). What the agent sees (instruction, PDF, image) is the same in both setups, and no parity trajectory touched the grader's files, so the results should carry over.
 - **Attempts not counted.** A 5-task sanity check and a first full run (stopped at original 33/99, Harbor 36/99) used Inspect's own Claude Code wrapper on the original side, which used about 40% more tokens. They were replaced by the Harbor-identical launch, which passed its own 5-task sanity check (one earlier attempt failed to start its container). All attempts are listed in the parity upload.
 - **Cost.** About $81 on the 2077AI key for parity, judge included; the 3 counted runs cost $55.72.
 
@@ -187,7 +190,7 @@ environment:
 - The task's own grader judged the draft, and failed points went back with the judge's reasoning. An answer was accepted only after passing every point 3 times in a row.
 - A second subagent checked every claim in each answer against the PDF pages, since the judge never sees the PDF (`scripts/oracle_prompts/verifier.md`). About 25 answers had small errors (wrong page numbers, an overstated sentence, a misread chart value); they were fixed by hand and graded again.
 - `scripts/build_oracle.py` automates only the draft-and-grade loop, with an API model working from the PDF's extracted text. It is not how the shipped answers were made and gives first drafts, which still need the claim check above. It skips excluded tasks.
-- The oracle passes all 99 tasks with the separate grader.
+- With the separate grader, the full oracle run passed 97 of 99 tasks. manufacturing-supply-chains-09 and stem-research-08 each failed one "should avoid" rubric point; those two answers were reworded, and each new version passed one follow-up grading (not the 3 in a row used while writing the answers). All three jobs are in the parity upload (`oracle/separate-grader/`: `full-99`, `rerun-msc-09-stem-08`, `rerun-stem-08`), and the shipped answers are the reworded ones.
 - The answers are not in this repo. They ship with the published dataset, and the adapter takes them with `--oracle-dir <harbor-datasets>/datasets/gdp-pdf`. The exact answers that were tested are in the dataset PR at a fixed commit: [`datasets/gdp-pdf/<task>/solution/answer.md` @ `5057283`](https://github.com/Pranavv-dev/harbor-datasets/tree/5057283a4c8477d9ed0ed34aa20a446e516af779/datasets/gdp-pdf). Tasks generated without them have an empty `answer.md`, so the oracle fails on them.
 
 **Rubric points that disagree with the PDF.** While building the oracle, some rubric points turned out to expect things the PDF doesn't support. The oracle answers follow the rubric so they still pass, but a correct agent can lose points on these:
@@ -240,7 +243,7 @@ environment:
 - **Every trial ends in a verifier error.** The judge settings are probably missing: `OPENAI_API_KEY` must be set on the host, because `[verifier.env]` in `task.toml` passes it in.
 - **An occasional verifier error on one task.** Either the judge's output for a rubric point failed to parse 5 times in a row, or a judge API call failed (a timeout, rate limit or connection error) after the OpenAI client's own retries. Only parse failures are retried by `grader.py`; an API error ends grading for that trial. Re-run that task.
 - **Oracle fails with "No reference answer for this task".** The tasks were generated without `--oracle-dir`.
-- **Agents struggle with some PDFs.** 9 PDFs are scans with no text layer, so `pdftotext` returns nothing. Agents need `pdftoppm` to render pages as images.
+- **Agents struggle with some PDFs.** 8 of the 99 PDFs are scans with no text layer, so `pdftotext` returns nothing. Agents need `pdftoppm` to render pages as images.
 
 ## Citation
 
