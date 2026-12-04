@@ -43,6 +43,9 @@ PARITY_PER_DOMAIN = 3
 # Matches the rubric text columns, e.g. "rubric - 12. criterion".
 _RUBRIC_RE = re.compile(r"rubric\s*-\s*(\d+)\.\s*criterion", re.IGNORECASE)
 
+# The pinned parquet has 30 rubric columns, and every task fills 3 to 30 of them.
+MAX_RUBRIC_POINTS = 30
+
 
 @dataclass
 class GdpPdfTask:
@@ -74,6 +77,23 @@ def _rubrics_from_row(row: dict) -> list[dict[str, str]]:
             found.append((int(match.group(1)), str(value)))
     found.sort()
     return [{"id": f"r{n}", "criterion": text} for n, text in found]
+
+
+def _check_rubric_counts(tasks: list[GdpPdfTask]) -> None:
+    """Fail generation if a task parsed no rubric points or more than the schema holds.
+
+    An empty rubric.json would make every trial of that task a verifier error
+    (grader.summarize has nothing to score), so stop here instead.
+    """
+    bad = [
+        f"{t.task_id} ({len(t.rubrics)})"
+        for t in tasks
+        if not 1 <= len(t.rubrics) <= MAX_RUBRIC_POINTS
+    ]
+    if bad:
+        raise RuntimeError(
+            f"Expected 1-{MAX_RUBRIC_POINTS} rubric points per task; got: {', '.join(bad)}"
+        )
 
 
 class GdpPdfAdapter:
@@ -125,6 +145,7 @@ class GdpPdfAdapter:
         ]
         if len(tasks) != 100 or len({t.task_id for t in tasks}) != 100:
             raise RuntimeError(f"Expected 100 unique tasks, found {len(tasks)}")
+        _check_rubric_counts(tasks)
         return tasks
 
     @staticmethod
@@ -187,10 +208,13 @@ class GdpPdfAdapter:
             if not self.overwrite:
                 logger.info("Skipping %s (exists; use --overwrite)", name)
                 return
+
+        # Fetch the PDF before touching task_dir, so a failed download leaves no
+        # partial task behind (and an --overwrite keeps the old one).
+        pdf = self._download(task.pdf_path)
+        if task_dir.exists():
             shutil.rmtree(task_dir)
         shutil.copytree(TEMPLATE_DIR, task_dir, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-
-        pdf = self._download(task.pdf_path)
         shutil.copyfile(pdf, task_dir / "environment" / "document.pdf")
 
         # Surge's prompt is kept word for word; only the file locations are added.
