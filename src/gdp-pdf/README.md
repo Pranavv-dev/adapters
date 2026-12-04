@@ -173,7 +173,7 @@ environment:
 ```
 
 **Notes on the parity runs:**
-- **Model ID.** The guide asks for a dated model ID, but the 2077AI API only serves the alias `claude-haiku-4-5`; the dated `claude-haiku-4-5-20251001` returns `model_not_found`. Both sides used the same alias through the same API on the same days (Nov 15-16, 2026).
+- **Model ID.** The guide asks for a dated model ID, but the 2077AI API only serves the alias `claude-haiku-4-5`; the dated `claude-haiku-4-5-20251001` returns `model_not_found`. Both sides used the same alias through the same API on the same days (Nov 15-16, 2026). The responses name only the alias (all 565 agent steps in Harbor's trajectories say `claude-haiku-4-5`), so which snapshot served the runs isn't recorded. If the alias is later pointed at a newer model, a rerun may not reproduce these numbers. That is a reproducibility limit of these runs, not something the adapter can pin.
 - **Same grading.** Harbor's run-1 answers were re-graded with Surge's own scorer: 64.89%, against 64.60% from Harbor's grader. 98.2% of rubric points (449/457) got the same verdict.
 - **Run-to-run spread.** Harbor's mean_criteria runs span 9.5 points (55.07 to 64.60) against 1.2 on the original side, with the same agent launch on both. The re-grading check above rules out the grader, so the spread is agent-side variance, which 3 runs on 30 tasks cannot pin down. The means differ by 0.64 points and the run ranges overlap.
 - **Agent cost.** The original side's agent cost 0.85-0.92x Harbor's. Settings, turns and tool calls match; the difference comes from prompt-cache misses at the API proxy ($1.97 over 90 task-runs) and doesn't change scores.
@@ -192,6 +192,7 @@ environment:
 - `scripts/build_oracle.py` automates only the draft-and-grade loop, with an API model working from the PDF's extracted text. It is not how the shipped answers were made and gives first drafts, which still need the claim check above. It skips excluded tasks.
 - With the separate grader, the full oracle run passed 97 of 99 tasks. manufacturing-supply-chains-09 and stem-research-08 each failed one "should avoid" rubric point; those two answers were reworded, and each new version passed one follow-up grading (not the 3 in a row used while writing the answers). All three jobs are in the parity upload (`oracle/separate-grader/`: `full-99`, `rerun-msc-09-stem-08`, `rerun-stem-08`), and the shipped answers are the reworded ones.
 - The answers are not in this repo. They ship with the published dataset, and the adapter takes them with `--oracle-dir <harbor-datasets>/datasets/gdp-pdf`. The exact answers that were tested are in the dataset PR at a fixed commit: [`datasets/gdp-pdf/<task>/solution/answer.md` @ `5057283`](https://github.com/Pranavv-dev/harbor-datasets/tree/5057283a4c8477d9ed0ed34aa20a446e516af779/datasets/gdp-pdf). Tasks generated without them have an empty `answer.md`, so the oracle fails on them.
+- [`oracle_answers.sha256`](oracle_answers.sha256) ties the published answers to the tested ones. It lists the sha256 of all 99 published `answer.md` files. Each hash equals the `artifacts/workspace/answer.md` of a separate-grader oracle trial that scored 1.0: 97 in `full-99`, manufacturing-supply-chains-09 in `rerun-msc-09-stem-08` and stem-research-08 in `rerun-stem-08`. To check a copy of the dataset: `cd <harbor-datasets>/datasets/gdp-pdf && shasum -a 256 -c <this adapter>/oracle_answers.sha256`.
 
 **Rubric points that disagree with the PDF.** While building the oracle, some rubric points turned out to expect things the PDF doesn't support. The oracle answers follow the rubric so they still pass, but a correct agent can lose points on these:
 - The rubric expects something the PDF contradicts:
@@ -227,7 +228,7 @@ environment:
 ## Installation / Prerequisites
 
 - Docker, installed and running.
-- Harbor 0.22.0 or later. The tasks grade in a separate container (`[verifier] environment_mode = "separate"` with the top-level `artifacts` list in `task.toml`), which Harbor supports in 0.22.0 and later (checked in 0.22.0, 0.25.0 and 0.26.0); `schema_version` is the key name Harbor uses (it renames an older `version` key to it). This adapter was tested with Harbor 0.25.0 (commit `fdba28f`).
+- Harbor 0.22.0 or later. The tasks grade in a separate container (`[verifier] environment_mode = "separate"` with the top-level `artifacts` list in `task.toml`). Those settings were checked in Harbor's source for 0.22.0, 0.25.0 and 0.26.0, and every run here (parity, oracle, spot check) used 0.25.0 (commit `fdba28f`). Some earlier releases also have `environment_mode`, but none was tested, so 0.22.0 is the lowest checked version rather than a proven minimum. `schema_version` is the key name Harbor uses (it renames an older `version` key to it).
 - Python 3.12+ and `uv`. Install the adapter's dependencies with:
   ```bash
   cd src/gdp-pdf
