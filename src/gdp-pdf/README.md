@@ -109,7 +109,7 @@ Available flags:
 - `--overwrite` — Overwrite existing tasks
 - `--task-ids` — Only generate these tasks (Harbor names like `hr-03`, or upstream task ids)
 - `--split` — `full` (default, all 99 tasks) or `parity` (the 30-task parity subset)
-- `--oracle-dir` — Directory of oracle answers named `<upstream task_id>.md`
+- `--oracle-dir` — Oracle answers: the published dataset's `datasets/gdp-pdf` folder (`<task>/solution/answer.md`), or files named `<task>.md` or `<upstream task_id>.md` (as `scripts/build_oracle.py` writes them)
 
 The generated tasks take about 450 MB, almost all of it PDFs.
 
@@ -188,7 +188,7 @@ environment:
 - A second subagent checked every claim in each answer against the PDF pages, since the judge never sees the PDF (`scripts/oracle_prompts/verifier.md`). About 25 answers had small errors (wrong page numbers, an overstated sentence, a misread chart value); they were fixed by hand and graded again.
 - `scripts/build_oracle.py` automates only the draft-and-grade loop, with an API model working from the PDF's extracted text. It is not how the shipped answers were made and gives first drafts, which still need the claim check above. It skips excluded tasks.
 - The oracle passes all 99 tasks with the separate grader.
-- The answers are not in this repo. They ship with the published dataset, and the adapter takes them with `--oracle-dir`. The exact answers that were tested are in the dataset PR at a fixed commit: [`datasets/gdp-pdf/<task>/solution/answer.md` @ `5057283`](https://github.com/Pranavv-dev/harbor-datasets/tree/5057283a4c8477d9ed0ed34aa20a446e516af779/datasets/gdp-pdf). Tasks generated without them have an empty `answer.md`, so the oracle fails on them.
+- The answers are not in this repo. They ship with the published dataset, and the adapter takes them with `--oracle-dir <harbor-datasets>/datasets/gdp-pdf`. The exact answers that were tested are in the dataset PR at a fixed commit: [`datasets/gdp-pdf/<task>/solution/answer.md` @ `5057283`](https://github.com/Pranavv-dev/harbor-datasets/tree/5057283a4c8477d9ed0ed34aa20a446e516af779/datasets/gdp-pdf). Tasks generated without them have an empty `answer.md`, so the oracle fails on them.
 
 **Rubric points that disagree with the PDF.** While building the oracle, some rubric points turned out to expect things the PDF doesn't support. The oracle answers follow the rubric so they still pass, but a correct agent can lose points on these:
 - The rubric expects something the PDF contradicts:

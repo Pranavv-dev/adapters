@@ -39,7 +39,8 @@ def main() -> None:
         "--oracle-dir",
         type=Path,
         default=None,
-        help="Directory of oracle answers named <upstream task_id>.md (see scripts/build_oracle.py)",
+        help="Oracle answers: the published dataset dir (<task>/solution/answer.md), or files named "
+        "<task>.md or <upstream task_id>.md (as scripts/build_oracle.py writes them)",
     )
     parser.add_argument(
         "--split",

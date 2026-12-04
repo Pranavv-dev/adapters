@@ -158,15 +158,22 @@ class GdpPdfAdapter:
             picked.update(rng.sample(sorted(by_domain[domain]), PARITY_PER_DOMAIN))
         return picked
 
-    def _oracle_answer(self, task: GdpPdfTask) -> str | None:
-        """Read `<oracle_dir>/<task_id>.md`, written by scripts/build_oracle.py."""
+    def _oracle_answer(self, task: GdpPdfTask, name: str | None = None) -> str | None:
+        """The task's oracle answer from `oracle_dir`, or None.
+
+        Accepts the published dataset's layout (`<name>/solution/answer.md`, so
+        `--oracle-dir <harbor-datasets>/datasets/gdp-pdf` reuses the tested answers),
+        `<name>.md`, or `<upstream task_id>.md` as scripts/build_oracle.py writes it.
+        """
         if self.oracle_dir is None:
             return None
-        path = self.oracle_dir / f"{task.task_id}.md"
-        try:
-            return path.read_text()
-        except FileNotFoundError:
-            return None
+        candidates = [self.oracle_dir / f"{task.task_id}.md"]
+        if name is not None:
+            candidates[:0] = [self.oracle_dir / name / "solution" / "answer.md", self.oracle_dir / f"{name}.md"]
+        for path in candidates:
+            if path.is_file():
+                return path.read_text()
+        return None
 
     def _render(self, path: Path, **values: str) -> None:
         text = path.read_text()
@@ -229,5 +236,5 @@ class GdpPdfAdapter:
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
         for task in selected:
-            self.generate_task(task, names[task.task_id], self._oracle_answer(task))
+            self.generate_task(task, names[task.task_id], self._oracle_answer(task, names[task.task_id]))
         logger.info("Wrote %d tasks to %s", len(selected), self.output_dir)

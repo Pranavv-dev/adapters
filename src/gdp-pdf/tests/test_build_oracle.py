@@ -85,6 +85,17 @@ def test_adapter_reads_oracle_dir(tmp_path):
     assert adapter._oracle_answer(other) is None
 
 
+def test_adapter_reads_the_published_dataset_layout(tmp_path):
+    published = tmp_path / "hr-03" / "solution"
+    published.mkdir(parents=True)
+    (published / "answer.md").write_text("From the dataset.\n")
+    (tmp_path / "hr-04.md").write_text("By name.\n")
+    adapter = GdpPdfAdapter(tmp_path / "out", oracle_dir=tmp_path)
+    assert adapter._oracle_answer(TASK, "hr-03") == "From the dataset.\n"
+    assert adapter._oracle_answer(GdpPdfTask("t9", "HR", "p", "y.pdf", []), "hr-04") == "By name.\n"
+    assert adapter._oracle_answer(GdpPdfTask("t9", "HR", "p", "y.pdf", []), "hr-05") is None
+
+
 def test_select_tasks_skips_excluded():
     excluded = next(iter(build_oracle.EXCLUDED_TASKS))
     tasks = [SimpleNamespace(task_id=excluded), SimpleNamespace(task_id="kept")]
