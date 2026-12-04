@@ -5,7 +5,10 @@ artifacts = ["/workspace/answer.md"]
 [task]
 name = "gdp-pdf/{task_name}"
 authors = [
-    { name = "Surge AI", email = "benchmarks@surgehq.ai" },
+    { name = "Suhaas Garre" },
+    { name = "Emily Ritchie" },
+    { name = "Sushant Mehta" },
+    { name = "Edwin Chen" },
 ]
 keywords = ["gdp-pdf", "{domain}", "pdf", "document-understanding", "llm-judge"]
 
