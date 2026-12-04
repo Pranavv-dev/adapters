@@ -109,6 +109,25 @@ def test_missing_answer_scores_zero_without_judge(tmp_path):
     assert json.loads((out / "reward.json").read_text()) == {"reward": 0.0, "mean_criteria": 0.0}
 
 
+def test_non_utf8_answer_is_graded_not_an_error(tmp_path, monkeypatch):
+    rubric = tmp_path / "rubric.json"
+    rubric.write_text(json.dumps(RUBRICS))
+    answer = tmp_path / "answer.md"
+    answer.write_bytes(b"X is 5. caf\xe9\n")  # Latin-1, not UTF-8
+    seen = {}
+
+    async def fake_grade(client, model, text, rubrics):
+        seen["text"] = text
+        return {"grades": [{"rubric_id": r["id"], "result": "pass"} for r in rubrics]}
+
+    monkeypatch.setattr(grader, "grade", fake_grade)
+    monkeypatch.setattr(grader, "AsyncOpenAI", lambda **kw: None)
+    monkeypatch.setattr("sys.argv", ["grader", "--answer", str(answer), "--rubric", str(rubric), "--out-dir", str(tmp_path / "out")])
+    assert grader.main() == 0
+    assert seen["text"] == "X is 5. caf\ufffd\n"
+    assert json.loads((tmp_path / "out" / "reward.json").read_text())["reward"] == 1.0
+
+
 def test_rubric_columns_are_ordered_and_blank_ones_dropped():
     row = {
         "rubric - 10. criterion": "ten",
