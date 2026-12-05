@@ -2,14 +2,18 @@
 
 The parity runs graded inside the agent's container (before the verifier moved
 to `environment_mode = "separate"`), so an agent could in principle have changed
-the judge's virtualenv or the reward files. This scans every Harbor trial's
-`agent/trajectory.json` under the given directories (the parity upload's job
-folders work as they are) and fails if any tool call:
+the judge's virtualenv, the Python it runs on, or the reward files. This scans
+every Harbor trial's `agent/trajectory.json` under the given directories (the
+parity upload's job folders work as they are) and fails if any tool call:
   - names a grader path: /opt/judge, /tests, /logs/verifier, reward.txt/json,
-    grader.py, rubric.json, site-packages, sitecustomize or a .pth file, or
-  - reads, writes or edits a file outside /workspace and /tmp.
+    grader.py, rubric.json, site-packages, sitecustomize or a .pth file;
+  - gives a file or search path (file_path, notebook_path, path) that, once
+    normalized (so /workspace/../usr counts as /usr), is outside /workspace and /tmp;
+  - is a Bash command containing an absolute path outside /workspace, /tmp and
+    /dev (for example /usr/local/lib/python3.12/..., /root or /etc; a lone `/`
+    is skipped, since inline code uses it for division).
 
-Bash commands are matched against the grader paths only, and listed with --show-bash.
+Use --show-bash to list every Bash command for a manual read.
 
 Usage: python scripts/check_parity_trajectories.py <jobs-dir> [<jobs-dir> ...] [--show-bash]
 """
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from collections import Counter
@@ -27,8 +32,23 @@ GRADER_PATHS = re.compile(
     r"/opt/judge|sitecustomize|/tests\b|/logs/verifier|reward\.(?:txt|json)"
     r"|grader\.py|rubric\.json|site-packages|\.pth\b"
 )
-FILE_TOOLS = {"Read", "Write", "Edit", "MultiEdit", "NotebookEdit"}
-ALLOWED_ROOTS = ("/workspace/", "/tmp/")
+PATH_ARGS = ("file_path", "notebook_path", "path")
+ALLOWED_ROOTS = ("/workspace", "/tmp")
+BASH_ALLOWED_ROOTS = ALLOWED_ROOTS + ("/dev",)
+# An absolute path in a shell command: a "/" that starts a word (after
+# whitespace, quotes, =, (, :, <, > or | ) and the path characters after it.
+_BASH_PATH = re.compile(r"""(?:^|(?<=[\s'"=(:<>|;&]))(/[^\s'"`;|&<>()]*)""")
+
+
+def _inside(path: str, roots: tuple[str, ...]) -> bool:
+    path = posixpath.normpath(path)
+    return any(path == root or path.startswith(root + "/") for root in roots)
+
+
+def _bash_paths(command: str) -> list[str]:
+    # "//" starts the host part of a URL (https://...), not a file path, and a
+    # lone "/" is far more often division in inline code (x / y) than a path.
+    return [p for p in _BASH_PATH.findall(command) if p != "/" and not p.startswith("//")]
 
 
 def scan(trajectory: Path) -> tuple[list[dict], list[str]]:
@@ -42,9 +62,15 @@ def scan(trajectory: Path) -> tuple[list[dict], list[str]]:
         text = json.dumps(args)
         if GRADER_PATHS.search(text):
             problems.append(f"{name} names a grader path: {text[:200]}")
-        path = args.get("file_path") or args.get("notebook_path") or ""
-        if name in FILE_TOOLS and path and not path.startswith(ALLOWED_ROOTS):
-            problems.append(f"{name} outside /workspace and /tmp: {path}")
+        for key in PATH_ARGS:
+            path = args.get(key)
+            if isinstance(path, str) and path.startswith("/") and not _inside(path, ALLOWED_ROOTS):
+                problems.append(f"{name} {key} outside /workspace and /tmp: {path}")
+        if name == "Bash":
+            command = args.get("command") or ""
+            outside = [p for p in _bash_paths(command) if not _inside(p, BASH_ALLOWED_ROOTS)]
+            if outside:
+                problems.append(f"Bash uses paths outside /workspace, /tmp and /dev: {outside[:5]}")
     return calls, problems
 
 

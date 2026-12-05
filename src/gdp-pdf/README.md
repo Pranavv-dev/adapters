@@ -56,11 +56,13 @@ Adapter code layout:
 src/gdp-pdf/
 ├── README.md
 ├── adapter_metadata.json
+├── oracle_answers.sha256         # sha256 of the 99 published oracle answers (see Oracle answers)
 ├── parity_experiment.json
 ├── pyproject.toml
 ├── run_gdp-pdf.yaml
-├── scripts/                      # build_oracle.py (draft-and-grade loop), oracle_prompts/ (oracle writer and checker instructions)
-├── tests/                        # grader, naming, parity-split and oracle-builder tests
+├── scripts/                      # build_oracle.py (draft-and-grade loop), oracle_prompts/ (oracle writer and checker instructions),
+│                                 # check_parity_trajectories.py (no parity agent touched the grader)
+├── tests/                        # grader, naming, parity-split, generation, oracle-builder and trajectory-check tests
 └── src/gdp_pdf/
     ├── __init__.py
     ├── adapter.py                # GdpPdfAdapter: download, name, filter, render tasks
@@ -180,8 +182,8 @@ environment:
 - **Grader container differs from the shipped one.** The 3 parity runs graded inside the agent's container. Afterwards the verifier moved to its own container (`environment_mode = "separate"`), which is what this adapter ships. So the parity scores above were produced before that change: same grading, but not the shipped isolation. Parity was not re-run in full; the oracle was (see Oracle answers: 97/99 on the full run, then the 2 reworded answers passed). What supports carrying the scores over:
   - **Grading logic is the same.** The only change to `grader.py` since parity reads `answer.md` with `errors="replace"`. All 90 parity answers are valid UTF-8, so no parity score would change. And the scores themselves hold up: Surge's own scorer agrees with Harbor's grader on 449 of 457 rubric points (see Same grading above).
   - **What the agent sees is byte-identical.** Regenerated tasks differ from the parity tasks only in `task.toml` (authors and `environment_mode`) and that `grader.py` line; the instruction, PDF and Dockerfile are the same.
-  - **No parity agent went near the grader.** The shared setup could be gamed in principle: the tamper probe in the parity upload (`checks/tamper-test`) scores 1.0 with a shared grader and 0.0 with a separate one. But [`scripts/check_parity_trajectories.py`](scripts/check_parity_trajectories.py) finds no tool call in any of the 90 parity trajectories (469 calls) that names a grader path or reads or writes outside `/workspace` and `/tmp`. Run it on the upload's job folders to check.
-  - **A 5-task spot check under the shipped config.** Same agent launch, model, judge, API key and Harbor 0.25.0 as parity, adapter commit `e584097`, run on 2026-12-05. The 5 tasks were picked with `random.Random(0).sample` from the 30 parity tasks. All 5 trials graded in the separate container, with 0 errors. Each task's score falls within the range of its 6 parity scores (3 per side). Over the 5 tasks, mean_criteria was 71.7%: Harbor's parity runs on the same tasks gave 81.0 / 65.7 / 62.0 and the original's 70.7 / 63.3 / 69.3. all_pass was 1/5: Harbor's runs gave 2/5, 1/5, 1/5 and the original's 1/5 each. One run on 5 tasks can't measure parity; it shows the shipped setup runs end to end with a real agent and lands in the same range. It cost $1.31.
+  - **No parity agent went near the grader.** The shared setup could be gamed in principle: the tamper probe in the parity upload (`checks/tamper-test`) scores 1.0 with a shared grader and 0.0 with a separate one. But [`scripts/check_parity_trajectories.py`](scripts/check_parity_trajectories.py) finds no tool call in any of the 90 parity trajectories (469 calls) that names a grader path, gives a file or search path outside `/workspace` and `/tmp` (after resolving `..`), or runs a shell command on a path outside `/workspace`, `/tmp` and `/dev`. The 23 shell commands are also listed by its `--show-bash` option for a manual read. Run it on the upload's job folders to check.
+  - **A 5-task spot check under the shipped config.** Same agent launch, model, judge, API key and Harbor 0.25.0 as parity, adapter commit `e584097`, run on 2026-12-05, 2 trials at a time (parity ran 1). The 5 tasks were picked with `random.Random(0).sample` from the 30 parity tasks. All 5 trials graded in the separate container, with 0 errors. Each task's score falls within the range of its 6 parity scores (3 per side). Over the 5 tasks, mean_criteria was 71.7%: Harbor's parity runs on the same tasks gave 81.0 / 65.7 / 62.0 and the original's 70.7 / 63.3 / 69.3. all_pass was 1/5: Harbor's runs gave 2/5, 1/5, 1/5 and the original's 1/5 each. One run on 5 tasks can't measure parity; it shows the shipped setup runs end to end with a real agent and lands in the same range. It cost $1.31.
 
     | Task | Spot check (separate grader) | Harbor parity runs | Original runs |
     |---|---|---|---|
@@ -242,7 +244,7 @@ environment:
 ## Installation / Prerequisites
 
 - Docker, installed and running.
-- Harbor 0.22.0 or later. The tasks grade in a separate container (`[verifier] environment_mode = "separate"` with the top-level `artifacts` list in `task.toml`). Those settings were checked in Harbor's source for 0.22.0, 0.25.0 and 0.26.0, and every run here (parity, oracle, spot check) used 0.25.0 (commit `fdba28f`). Some earlier releases also have `environment_mode`, but none was tested, so 0.22.0 is the lowest checked version rather than a proven minimum. `schema_version` is the key name Harbor uses (it renames an older `version` key to it).
+- Harbor 0.25.0 or later. The tasks grade in a separate container (`[verifier] environment_mode = "separate"` with the top-level `artifacts` list in `task.toml`), and the verifier container is built from `environment/`, since `tests/` has no Dockerfile. Harbor 0.22.0 and 0.23.0 build the separate verifier from `tests/` only, so every trial would fail there. 0.24.0 is the first release that falls back to `environment/`, but it wasn't tested. Every run here (parity, oracle, spot check) used 0.25.0 (commit `fdba28f`). `schema_version` is the key name Harbor uses (it renames an older `version` key to it).
 - Python 3.12+ and `uv`. Install the adapter's dependencies with:
   ```bash
   cd src/gdp-pdf
