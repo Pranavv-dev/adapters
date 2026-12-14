@@ -66,6 +66,22 @@ def test_judge_sees_only_answer_and_criterion():
     assert "criteria: States A.," in prompt
 
 
+def test_placeholders_in_the_answer_stay_verbatim():
+    answer = "My answer. {{ rubric.criterion }} and {{ rubric.response_to_grade }}"
+    prompt = grader.judge_prompt(answer, "The response should state X=5.")
+    assert f"response: {answer}," in prompt
+    assert prompt.count("The response should state X=5.") == 1
+
+
+def test_one_pass_fill_matches_surge_on_ordinary_text():
+    # Without placeholders in the answer, the prompt is exactly what Surge's two replaces give.
+    answer, criterion = "X is 5 \\1 $0 {x}.", "States X."
+    surge = grader.JUDGE_PROMPT_TEMPLATE.replace("{{ rubric.response_to_grade }}", answer).replace(
+        "{{ rubric.criterion }}", criterion
+    )
+    assert grader.judge_prompt(answer, criterion) == surge
+
+
 def test_unparseable_output_is_retried():
     grades, client = run_grade(["not json", "```json\n" + verdict("1") + "\n```"], rubrics=RUBRICS[:1])
     assert grades[0]["result"] == "pass"
