@@ -56,3 +56,22 @@ def test_generated_task_has_pdf_rubric_and_answer(tmp_path, monkeypatch):
     assert (task_dir / "solution" / "answer.md").read_text() == "X is 5."
     assert '"id": "r3"' in (task_dir / "tests" / "rubric.json").read_text()
     assert not list(task_dir.rglob("__pycache__"))
+
+
+def _offline_run(tmp_path, monkeypatch, task_ids):
+    tasks = [task("t1", 3), task("t2", 3)]
+    monkeypatch.setattr(GdpPdfAdapter, "load_tasks", lambda self: tasks)
+    written = []
+    monkeypatch.setattr(GdpPdfAdapter, "generate_task", lambda self, t, name, answer: written.append(name) or True)
+    monkeypatch.setattr(GdpPdfAdapter, "_oracle_answer", lambda self, t, name: None)
+    GdpPdfAdapter(tmp_path, task_ids=task_ids).run()
+    return written
+
+
+def test_unknown_task_id_is_an_error(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="bogus-99"):
+        _offline_run(tmp_path, monkeypatch, ["hr-01", "bogus-99"])
+
+
+def test_known_task_ids_select_tasks(tmp_path, monkeypatch):
+    assert _offline_run(tmp_path, monkeypatch, ["hr-02"]) == ["hr-02"]

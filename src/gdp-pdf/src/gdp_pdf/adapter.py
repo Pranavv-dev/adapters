@@ -202,12 +202,13 @@ class GdpPdfAdapter:
             text = text.replace("{" + key + "}", value)
         path.write_text(text)
 
-    def generate_task(self, task: GdpPdfTask, name: str, answer: str | None) -> None:
+    def generate_task(self, task: GdpPdfTask, name: str, answer: str | None) -> bool:
+        """Write one task; False if it was skipped because it already exists."""
         task_dir = self.output_dir / name
         if task_dir.exists():
             if not self.overwrite:
                 logger.info("Skipping %s (exists; use --overwrite)", name)
-                return
+                return False
 
         # Fetch the PDF before touching task_dir, so a failed download leaves no
         # partial task behind (and an --overwrite keeps the old one).
@@ -235,10 +236,22 @@ class GdpPdfAdapter:
         (task_dir / "solution" / "answer.md").write_text(answer)
         solve.chmod(0o755)
         (task_dir / "tests" / "test.sh").chmod(0o755)
+        return True
 
     def run(self) -> None:
         tasks = self.load_tasks()
         names = self.harbor_names(tasks)
+        if self.task_ids is not None:
+            known = set(names.values()) | {t.task_id for t in tasks}
+            unknown = sorted(self.task_ids - known)
+            if unknown:
+                raise ValueError(f"unknown task id(s): {', '.join(unknown)}")
+            excluded = sorted(
+                names[t.task_id] for t in tasks
+                if t.task_id in EXCLUDED_TASKS and (names[t.task_id] in self.task_ids or t.task_id in self.task_ids)
+            )
+            if excluded:
+                logger.warning("Not generating excluded task(s): %s (see README)", ", ".join(excluded))
 
         selected = [
             t
@@ -259,6 +272,12 @@ class GdpPdfAdapter:
             selected = selected[: self.limit]
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        for task in selected:
+        written = sum(
             self.generate_task(task, names[task.task_id], self._oracle_answer(task, names[task.task_id]))
-        logger.info("Wrote %d tasks to %s", len(selected), self.output_dir)
+            for task in selected
+        )
+        skipped = len(selected) - written
+        logger.info(
+            "Wrote %d tasks to %s%s", written, self.output_dir,
+            f" ({skipped} skipped because they exist; use --overwrite)" if skipped else "",
+        )
