@@ -8,7 +8,7 @@ GDP.pdf tests whether a model can answer professional questions from real PDF do
 - **This adapter:** 99 tasks. legal-03 is excluded because two of its rubric points contradict each other, so no answer can pass both (see [Notes & Caveats](#notes--caveats)).
 - **Rubrics:** 1,269 rubric points across the 99 tasks, 3 to 30 per task (median 11).
 - **Data:** Surge's Hugging Face dataset is no longer public, so the adapter reads a public copy, `cloudybean/GDP.pdf`, pinned at revision `1b73b865` with the parquet's sha256 checked. This is the September 2026 version, MIT licensed.
-- **Main change for agents:** the original harness attaches the PDF to a single model call. Here the PDF sits in the container at `/workspace/document.pdf` and the agent writes its answer to `/workspace/answer.md`. Grading is unchanged.
+- **Main change for agents:** the original harness attaches the PDF to a single model call. Here the PDF sits in the container at `/workspace/document.pdf` and the agent writes its answer to `/workspace/answer.md`. Grading uses Surge's judge prompt, schema and pass rule, with two small differences listed under [Notes & Caveats](#notes--caveats).
 
 ## What is GDP.pdf?
 
@@ -72,7 +72,7 @@ src/gdp-pdf/
 
 ## Run Evaluation / Harness
 
-Once the dataset is published to the Harbor registry (the harbor-datasets PR is pending), it can be run by name with `harbor run -d`. Until then, generate the tasks locally (see [Usage](#usage-create-task-directories)) and run them from the repository root.
+Once the dataset is published to the Harbor registry (the [harbor-datasets PR #283](https://github.com/harbor-framework/harbor-datasets/pull/283) is pending), it can be run by name with `harbor run -d`. Until then, generate the tasks locally (see [Usage](#usage-create-task-directories)) and run them from the repository root.
 
 The verifier needs judge credentials in the environment: `OPENAI_API_KEY`, `OPENAI_BASE_URL` (any OpenAI-compatible endpoint that serves the judge, e.g. Gemini's `https://generativelanguage.googleapis.com/v1beta/openai/`) and optionally `JUDGE_MODEL` (default `gemini-3.5-flash`).
 
@@ -120,7 +120,7 @@ The generated tasks take about 450 MB, almost all of it PDFs.
 
 ## Comparison with Original Benchmark (Parity)
 
-GDP.pdf's own harness (an Inspect eval) sends the PDF to a model in one call and has no agent, so this is Scenario 2. The [fork](https://github.com/Pranavv-dev/gdp-pdf/tree/harbor-parity) adds an agent mode that launches Claude Code exactly the way Harbor 0.25.0's `claude-code` agent does: the same binary, env vars, setup and command. Both sides grade with the same judge (`gemini-3.5-flash`) and Surge's rubric prompt, one judge call per rubric point.
+GDP.pdf's own harness (an Inspect eval) sends the PDF to a model in one call and has no agent, so this is Scenario 2. The [fork](https://github.com/Pranavv-dev/gdp-pdf/tree/e5d8896baa227f29db934d4f1a5ddbefb4774dc9) adds an agent mode that launches Claude Code exactly the way Harbor 0.25.0's `claude-code` agent does: the same binary, env vars, setup and command. Both sides grade with the same judge (`gemini-3.5-flash`) and Surge's rubric prompt, one judge call per rubric point.
 
 Parity ran on 30 of the 99 tasks, 3 per domain, picked with `random.Random(0)` over the domains in sorted order. `uv run gdp-pdf --split parity` generates exactly these tasks. Each side ran a 5-task sanity check and then 3 runs, one task at a time.
 
@@ -133,14 +133,16 @@ Scores are mean ± sample SEM over the 3 runs. Per run, mean_criteria was 60.73 
 
 Parity and oracle artifacts: [harborframework/parity-experiments#285](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/285). That repository is over the Hub's file limit, so for now the files are in [PranavVashistha/gdp-pdf-parity-experiments](https://huggingface.co/datasets/PranavVashistha/gdp-pdf-parity-experiments/tree/16d636f06c62571bfc951c85ad401ba98c94e8cc) in the same layout, pinned at revision `16d636f`. They'll move to #285 once that repository accepts uploads.
 
+**Links:** original benchmark [surge-ai/gdp-pdf](https://github.com/surge-ai/gdp-pdf); parity fork [Pranavv-dev/gdp-pdf @ e5d8896](https://github.com/Pranavv-dev/gdp-pdf/tree/e5d8896baa227f29db934d4f1a5ddbefb4774dc9); dataset PR [harbor-framework/harbor-datasets#283](https://github.com/harbor-framework/harbor-datasets/pull/283); parity PR [harborframework/parity-experiments#285](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/285); adapter PR [harbor-framework/adapters#91](https://github.com/harbor-framework/adapters/pull/91).
+
 **Metrics** (Surge's two):
 - `mean_criteria`: for each task, the fraction of rubric points the judge passes, averaged over tasks. Harbor writes it to `reward.json` as `mean_criteria`.
 - `all_pass`: the share of tasks where every rubric point passes. This is Harbor's `reward` (1.0 or 0.0 per task).
 
-**Reproduce the original side** with the fork's `harbor-parity` branch (the runs used commit `5dfa939`). Its README has the setup; in short:
+**Reproduce the original side** with the fork at commit `e5d8896`. The runs used `5dfa939`; `e5d8896` only adds the parity section of the fork's README (the setup) and `parity_subset.tsv`. In short:
 
 ```bash
-git clone -b harbor-parity https://github.com/Pranavv-dev/gdp-pdf && cd gdp-pdf
+git clone https://github.com/Pranavv-dev/gdp-pdf && cd gdp-pdf && git checkout e5d8896
 # CLAUDE_BIN_DIR = dir with the linux-arm64 claude 2.1.311 binary
 # ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL for the agent, PPAPI_API_KEY / PPAPI_BASE_URL for the judge
 uv run inspect eval src/gdp_pdf/agent_task.py@gdp_pdf_agent \
@@ -162,7 +164,7 @@ harbor run -p datasets/gdp-pdf-parity -a claude-code -m anthropic/claude-haiku-4
   --ak version=2.1.311 -n 1
 ```
 
-The parity runs used Harbor 0.25.0 (commit `fdba28f`) and also bind-mounted the same `claude` 2.1.311 binary read-only at `/root/.local/bin`, so Harbor skipped downloading it in every container. To reproduce them exactly, add that mount to the job config (`environment.mounts`, Harbor 0.25.0 syntax). The full job config is `config.yaml` in the parity upload, where this block appears commented out with the local path removed:
+The parity runs used Harbor 0.25.0 (commit `fdba28f`) and also bind-mounted the same `claude` 2.1.311 binary read-only at `/root/.local/bin`, so Harbor skipped downloading it in every container. To reproduce them exactly, add that mount to the job config (`environment.mounts`, Harbor 0.25.0 syntax). The full job config is `config.yaml` in the parity upload, where this block appears commented out without the local path (the upload's other job and trial files, such as `config.json`, `lock.json`, `result.json` and `trial.log`, still contain the local paths of the machine that ran them):
 
 ```yaml
 environment:
@@ -175,7 +177,7 @@ environment:
 ```
 
 **Notes on the parity runs:**
-- **Model ID.** The guide asks for a dated model ID, but the 2077AI API only serves the alias `claude-haiku-4-5`; the dated `claude-haiku-4-5-20251001` returns `model_not_found`. Both sides used the same alias through the same API on the same days (Nov 15-16, 2026). The responses name only the alias (all 565 agent steps in Harbor's trajectories say `claude-haiku-4-5`), so which snapshot served the runs isn't recorded. If the alias is later pointed at a newer model, a rerun may not reproduce these numbers. That is a reproducibility limit of these runs, not something the adapter can pin.
+- **Model ID.** The guide asks for a dated model ID, but the 2077AI API only serves the alias `claude-haiku-4-5`; the dated `claude-haiku-4-5-20251001` returns `model_not_found`. Both sides used the same alias through the same API on the same day (2026-11-15, UTC). The responses name only the alias (all 565 agent steps in Harbor's trajectories say `claude-haiku-4-5`), so which snapshot served the runs isn't recorded. If the alias is later pointed at a newer model, a rerun may not reproduce these numbers. That is a reproducibility limit of these runs, not something the adapter can pin. The same holds for the judge: `gemini-3.5-flash`, the default `JUDGE_MODEL`, is also an undated alias, so future rewards depend on the model it points to. Both parity sides called it through the same API on the same day.
 - **Same grading.** Harbor's run-1 answers were re-graded with Surge's own scorer: 64.89%, against 64.60% from Harbor's grader. 98.2% of rubric points (449/457) got the same verdict.
 - **Run-to-run spread.** Harbor's mean_criteria runs span 9.5 points (55.07 to 64.60) against 1.2 on the original side, with the same agent launch on both. The re-grading check above rules out the grader, so the spread is agent-side variance, which 3 runs on 30 tasks cannot pin down. The means differ by 0.64 points and the run ranges overlap.
 - **Agent cost.** The original side's agent cost 0.85-0.92x Harbor's. Settings, turns and tool calls match; the difference comes from prompt-cache misses at the API proxy ($1.97 over 90 task-runs) and doesn't change scores.
@@ -183,7 +185,7 @@ environment:
   - **Grading logic is the same.** The only change to `grader.py` since parity reads `answer.md` with `errors="replace"`. All 90 parity answers are valid UTF-8, so no parity score would change. And the scores themselves hold up: Surge's own scorer agrees with Harbor's grader on 449 of 457 rubric points (see Same grading above).
   - **What the agent sees is byte-identical.** Regenerated tasks differ from the parity tasks only in `task.toml` (authors and `environment_mode`) and that `grader.py` line; the instruction, PDF and Dockerfile are the same.
   - **No parity agent went near the grader.** The shared setup could be gamed in principle: the tamper probe in the parity upload (`checks/tamper-test`) scores 1.0 with a shared grader and 0.0 with a separate one. But [`scripts/check_parity_trajectories.py`](scripts/check_parity_trajectories.py) finds no tool call in any of the 90 parity trajectories (469 calls) that names a grader path, gives a file or search path outside `/workspace` and `/tmp` (after resolving `..`), or runs a shell command on a path outside `/workspace`, `/tmp` and `/dev`. The 23 shell commands are also listed by its `--show-bash` option for a manual read. Run it on the upload's job folders to check.
-  - **A 5-task spot check under the shipped config.** Same agent launch, model, judge, API key and Harbor 0.25.0 as parity, adapter commit `e584097`, run on 2026-12-05, 2 trials at a time (parity ran 1). The 5 tasks were picked with `random.Random(0).sample` from the 30 parity tasks. All 5 trials graded in the separate container, with 0 errors. Each task's score falls within the range of its 6 parity scores (3 per side). Over the 5 tasks, mean_criteria was 71.7%: Harbor's parity runs on the same tasks gave 81.0 / 65.7 / 62.0 and the original's 70.7 / 63.3 / 69.3. all_pass was 1/5: Harbor's runs gave 2/5, 1/5, 1/5 and the original's 1/5 each. One run on 5 tasks can't measure parity; it shows the shipped setup runs end to end with a real agent and lands in the same range. It cost $1.31.
+  - **A 5-task spot check under the shipped config.** Same agent launch, model, judge, API key and Harbor 0.25.0 as parity, adapter commit `e584097`, run on 2026-12-04 (UTC), 2 trials at a time (parity ran 1). The 5 tasks were picked with `random.Random(0).sample` from the 30 parity tasks. All 5 trials graded in the separate container, with 0 errors. Each task's score falls within the range of its 6 parity scores (3 per side). Over the 5 tasks, mean_criteria was 71.7%: Harbor's parity runs on the same tasks gave 81.0 / 65.7 / 62.0 and the original's 70.7 / 63.3 / 69.3. all_pass was 1/5: Harbor's runs gave 2/5, 1/5, 1/5 and the original's 1/5 each. One run on 5 tasks can't measure parity; it shows the shipped setup runs end to end with a real agent and lands in the same range. It cost $1.31.
 
     | Task | Spot check (separate grader) | Harbor parity runs | Original runs |
     |---|---|---|---|
@@ -257,7 +259,7 @@ environment:
 
 ## Troubleshooting
 
-- **Every trial ends in a verifier error.** The judge settings are probably missing: `OPENAI_API_KEY` must be set on the host, because `[verifier.env]` in `task.toml` passes it in.
+- **Every trial ends in a verifier error.** The judge settings are probably missing: `OPENAI_API_KEY` and `OPENAI_BASE_URL` must be set on the host, because `[verifier.env]` in `task.toml` passes them in. With `OPENAI_BASE_URL` unset, the judge calls OpenAI's own endpoint, which doesn't serve the default `gemini-3.5-flash`.
 - **An occasional verifier error on one task.** Either the judge's output for a rubric point failed to parse 5 times in a row, or a judge API call failed (a timeout, rate limit or connection error) after the OpenAI client's own retries. Only parse failures are retried by `grader.py`; an API error ends grading for that trial. Re-run that task.
 - **Oracle fails with "No reference answer for this task".** The tasks were generated without `--oracle-dir`.
 - **Agents struggle with some PDFs.** 8 of the 99 PDFs are scans with no text layer, so `pdftotext` returns nothing. Agents need `pdftoppm` to render pages as images.
