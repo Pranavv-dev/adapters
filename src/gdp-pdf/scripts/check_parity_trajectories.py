@@ -13,6 +13,10 @@ parity upload's job folders work as they are) and fails if any tool call:
     /dev (for example /usr/local/lib/python3.12/..., /root or /etc; a lone `/`
     is skipped, since inline code uses it for division).
 
+Only absolute paths are checked. A relative path (`cd ../usr`, a file_path of
+`../usr/lib/x.py`) or one through `~` or `$HOME` is not caught, so read the
+--show-bash output (or search for those) as well.
+
 Use --show-bash to list every Bash command for a manual read.
 
 Usage: python scripts/check_parity_trajectories.py <jobs-dir> [<jobs-dir> ...] [--show-bash]
@@ -53,7 +57,7 @@ def _bash_paths(command: str) -> list[str]:
 
 def scan(trajectory: Path) -> tuple[list[dict], list[str]]:
     """Return the trial's tool calls and any problems found in them."""
-    steps = json.loads(trajectory.read_text()).get("steps", [])
+    steps = json.loads(trajectory.read_text(encoding="utf-8")).get("steps", [])
     calls = [call for step in steps for call in step.get("tool_calls") or []]
     problems = []
     for call in calls:

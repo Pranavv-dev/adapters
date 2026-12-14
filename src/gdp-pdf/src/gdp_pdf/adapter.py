@@ -193,14 +193,14 @@ class GdpPdfAdapter:
             candidates[:0] = [self.oracle_dir / name / "solution" / "answer.md", self.oracle_dir / f"{name}.md"]
         for path in candidates:
             if path.is_file():
-                return path.read_text()
+                return path.read_text(encoding="utf-8")
         return None
 
     def _render(self, path: Path, **values: str) -> None:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for key, value in values.items():
             text = text.replace("{" + key + "}", value)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
 
     def generate_task(self, task: GdpPdfTask, name: str, answer: str | None) -> bool:
         """Write one task; False if it was skipped because it already exists."""
@@ -226,14 +226,14 @@ class GdpPdfAdapter:
             domain=_slug(task.domain),
         )
         (task_dir / "tests" / "rubric.json").write_text(
-            json.dumps(task.rubrics, indent=2, ensure_ascii=False) + "\n"
+            json.dumps(task.rubrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
         solve = task_dir / "solution" / "solve.sh"
         if answer is None:
             logger.warning("No oracle answer for %s; solve.sh will fail", name)
             answer = ""
-        (task_dir / "solution" / "answer.md").write_text(answer)
+        (task_dir / "solution" / "answer.md").write_text(answer, encoding="utf-8")
         solve.chmod(0o755)
         (task_dir / "tests" / "test.sh").chmod(0o755)
         return True

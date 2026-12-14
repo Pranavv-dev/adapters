@@ -131,6 +131,53 @@ def test_non_utf8_answer_is_graded_not_an_error(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "out" / "reward.json").read_text())["reward"] == 1.0
 
 
+def _run_main(monkeypatch, tmp_path, answer_text, client):
+    """Run grader.main() on one answer with the given fake judge client."""
+    rubric = tmp_path / "rubric.json"
+    rubric.write_text(json.dumps(RUBRICS))
+    answer = tmp_path / "answer.md"
+    answer.write_text(answer_text)
+    out = tmp_path / "out"
+    monkeypatch.setattr(grader, "AsyncOpenAI", lambda **kw: client)
+    monkeypatch.setattr("sys.argv", ["grader", "--answer", str(answer), "--rubric", str(rubric), "--out-dir", str(out)])
+    return grader.main(), out
+
+
+def test_unscored_point_writes_no_reward_and_exits_nonzero(tmp_path, monkeypatch):
+    # r1 passes; r2 never parses, so it is unscored after every attempt.
+    client = FakeClient([verdict("1")] + ["bad"] * (grader.MAX_RETRIES + 1))
+    code, out = _run_main(monkeypatch, tmp_path, "X is 5.", client)
+    assert code == 1
+    assert not (out / "reward.json").exists()
+    results = {g["rubric_id"]: g["result"] for g in json.loads((out / "grades.json").read_text())}
+    assert results == {"r1": "pass", "r2": "unscored"}
+
+
+class FailingClient(FakeClient):
+    """A judge endpoint that errors, as after the OpenAI client's own retries."""
+
+    async def _create(self, model, messages, response_format):
+        self.prompts.append(messages[0]["content"])
+        raise RuntimeError("judge API error")
+
+
+def test_judge_api_error_ends_grading_without_a_reward(tmp_path, monkeypatch):
+    client = FailingClient([])
+    with pytest.raises(RuntimeError, match="judge API error"):
+        _run_main(monkeypatch, tmp_path, "X is 5.", client)
+    # Only parse failures are retried: one call per point, then grading stops.
+    assert len(client.prompts) == len(RUBRICS)
+    assert not (tmp_path / "out" / "reward.json").exists()
+
+
+def test_whitespace_only_answer_scores_zero_without_judge(tmp_path, monkeypatch):
+    client = FakeClient([])
+    code, out = _run_main(monkeypatch, tmp_path, " \n\t\n", client)
+    assert code == 0
+    assert client.prompts == []
+    assert json.loads((out / "reward.json").read_text()) == {"reward": 0.0, "mean_criteria": 0.0}
+
+
 def test_rubric_columns_are_ordered_and_blank_ones_dropped():
     row = {
         "rubric - 10. criterion": "ten",

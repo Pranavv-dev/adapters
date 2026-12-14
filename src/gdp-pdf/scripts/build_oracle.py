@@ -191,13 +191,14 @@ async def main_async(args) -> int:
                 task, document, writer, writer_model, judge, judge_model, args.max_rounds, args.confirm
             )
         (args.out_dir / "logs" / f"{task.task_id}.json").write_text(
-            json.dumps({"name": names[task.task_id], "accepted": answer is not None, "rounds": log}, indent=2)
+            json.dumps({"name": names[task.task_id], "accepted": answer is not None, "rounds": log}, indent=2),
+            encoding="utf-8",
         )
         if answer is None:
             failed.append(names[task.task_id])
             logger.warning("%s: no passing answer after %d rounds", names[task.task_id], args.max_rounds)
             return
-        out.write_text(answer + "\n")
+        out.write_text(answer + "\n", encoding="utf-8")
         logger.info("%s: accepted after %d round(s)", names[task.task_id], len(log))
 
     await asyncio.gather(*(run(t) for t in selected))
