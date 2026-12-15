@@ -270,7 +270,7 @@ environment:
 
 ## Troubleshooting
 
-- **Every trial ends in a verifier error.** The judge settings are probably missing: `OPENAI_API_KEY` and `OPENAI_BASE_URL` must be set on the host, because `[verifier.env]` in `task.toml` passes them in. With `OPENAI_BASE_URL` unset, the judge calls OpenAI's own endpoint, which doesn't serve the default `gemini-3.5-flash`.
+- **Every trial ends in a verifier error.** The judge settings are probably missing: `OPENAI_API_KEY` and `OPENAI_BASE_URL` must be set on the host, because `[verifier.env]` in `task.toml` passes them in. An unset `OPENAI_BASE_URL` reaches the verifier as an empty string (`task.toml` passes `${OPENAI_BASE_URL:-}`), which leaves the judge with no endpoint at all, so set it even for OpenAI's own API (`https://api.openai.com/v1`).
 - **An occasional verifier error on one task.** Either the judge's output for a rubric point failed to parse 5 times in a row, or a judge API call failed (a timeout, rate limit or connection error) after the OpenAI client's own retries. Only parse failures are retried by `grader.py`; an API error ends grading for that trial. Re-run that task.
 - **Oracle fails with "No reference answer for this task".** The tasks were generated without `--oracle-dir`.
 - **Agents struggle with some PDFs.** 8 of the 99 PDFs are scans with no text layer, so `pdftotext` returns nothing. Agents need `pdftoppm` to render pages as images.
