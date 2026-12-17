@@ -4,7 +4,7 @@ import asyncio
 import importlib.util
 import json
 import sys
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,12 +105,32 @@ def test_strict_parse_rejects(raw):
         grader.parse_verdict(raw)
 
 
+# Surge's rule: a score passes when it rounds to at least 1 at 4 decimals. "2" and
+# "0.99995" are outside the schema's "0"/"1" but pass, as they would in Surge's scorer.
 @pytest.mark.parametrize(
     ("score", "expected"),
     [("1", True), ("0", False), ("0.99995", True), ("0.99994", False), ("2", True)],
 )
 def test_pass_threshold(score, expected):
     assert grader.passes(Decimal(score)) is expected
+
+
+@pytest.mark.parametrize("score", ["NaN", "Infinity", "1e24"])
+def test_an_unroundable_score_ends_grading_without_a_reward(score, tmp_path, monkeypatch):
+    # The parse accepts any decimal, as Surge's does, so only the judge API's schema
+    # enforcement keeps scores to "0"/"1". A score that can't be rounded to 4 decimals
+    # (infinite, or 1e24 and above) or compared with 1 (NaN) stops grading with no reward
+    # written: a verifier error, not a score.
+    rubric = tmp_path / "rubric.json"
+    rubric.write_text(json.dumps(RUBRICS[:1]))
+    answer = tmp_path / "answer.md"
+    answer.write_text("an answer")
+    out = tmp_path / "out"
+    monkeypatch.setattr(grader, "AsyncOpenAI", lambda **kwargs: FakeClient([verdict(score)]))
+    monkeypatch.setattr(sys, "argv", ["grader", "--answer", str(answer), "--rubric", str(rubric), "--out-dir", str(out)])
+    with pytest.raises(InvalidOperation):
+        grader.main()
+    assert not (out / "reward.json").exists()
 
 
 def test_missing_answer_scores_zero_without_judge(tmp_path):

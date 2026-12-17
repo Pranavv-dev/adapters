@@ -33,7 +33,8 @@ On 2026-12-08 Surge replaced it with v1.1 ([`9a4a907`](https://github.com/surge-
   - the judge prompt and JSON schema are verbatim (the prompt is filled in one pass; see Grading differences);
   - one judge call per rubric point, and the judge sees only the answer and that criterion;
   - strict parsing with 4 retries;
-  - a point passes when its score rounds to at least 1 at 4 decimals.
+  - a point passes when its score rounds to at least 1 at 4 decimals;
+  - like Surge's scorer, the parse accepts any decimal score, so keeping scores to "0" and "1" relies on the judge API enforcing the JSON schema. Through an endpoint that ignores `response_format`, a score of "2" or "0.99995" would pass a point, and a score that can't be rounded to 4 decimals ("NaN", "Infinity", or 1e24 and above) would end grading with a verifier error. All 7,110 scores the judge gave in the Harbor runs here (543 graded trials) were "0" or "1".
 - **Rewards.** `reward.json` holds `reward` (1.0 if every point passes, else 0.0, which is `all_pass`) and `mean_criteria`.
 - **Grading in a separate container.** The verifier runs with `environment_mode = "separate"`: Harbor grades in a fresh container from the same image and copies in only `answer.md`, so nothing the agent changes can affect grading.
 - **No leaks to the agent.** Task names look like `hr-03` (domain plus number). Upstream ids, the benchmark name and links are kept out of everything the agent sees.
